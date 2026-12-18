@@ -57,6 +57,7 @@ jobs:
 
       - name: Upload run logs
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: run-logs-${{ matrix.shard }}
@@ -64,7 +65,6 @@ jobs:
             results/**/*.log
             results/**/*.stdout
             results/**/*.stderr
-            results/**/*.loop
 
       - name: Evaluate
         working-directory: code
@@ -81,6 +81,7 @@ jobs:
 
       - name: Upload evaluation output
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: eval-${{ matrix.shard }}
