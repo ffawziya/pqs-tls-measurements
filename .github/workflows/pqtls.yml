@@ -1,0 +1,54 @@
+name: PQ-TLS measurements
+
+on:
+  workflow_dispatch:
+    inputs:
+      experiments:
+        description: "Space separated experiments (test, all-kem, all-sig, ...)"
+        default: "all-kem all-sig"
+        required: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install python deps
+        run: pip install click pyyaml
+
+      - name: Run experiments
+        working-directory: code
+        run: ./experiment.py --output-dir "$GITHUB_WORKSPACE/results" ${{ github.event.inputs.experiments }}
+
+      - name: Evaluate
+        working-directory: code
+        run: ./evaluate.py --output-dir "$GITHUB_WORKSPACE/eval" "$GITHUB_WORKSPACE"/results/*
+
+      - name: Show results
+        if: always()
+        run: |
+          find eval -name 'latencies.csv' | while read f; do
+            echo "=== $f ==="
+            cat "$f"
+            { echo "### $f"; echo '```'; cat "$f"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Upload evaluation output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval
+          path: |
+            eval
+            !eval/**/*.pcap*
+            !eval/**/*.zst
+
+      - name: Upload run logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: run-logs
+          path: |
+            results/**/*.log
