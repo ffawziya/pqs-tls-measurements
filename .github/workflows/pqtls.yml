@@ -18,6 +18,22 @@ jobs:
       - name: Install python deps
         run: pip install click pyyaml
 
+      - name: Point Debian bullseye Dockerfiles at archive mirrors
+        working-directory: code
+        run: |
+          cat > /tmp/fix.txt <<'EOF'
+          RUN sed -i -e 's|deb.debian.org/debian-security|archive.debian.org/debian-security|g' -e 's|security.debian.org/debian-security|archive.debian.org/debian-security|g' -e 's|deb.debian.org|archive.debian.org|g' -e '/bullseye-updates/d' /etc/apt/sources.list && echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99archive
+          EOF
+          sed -i 's/^          //' /tmp/fix.txt
+          for f in Dockerfile docker/post-processor/Dockerfile docker/clientserver/Dockerfile finalization/Dockerfile; do
+            sed -i '/^FROM debian:bullseye/r /tmp/fix.txt' "$f"
+          done
+          head -4 docker/clientserver/Dockerfile
+
+      - name: Build images (fail fast)
+        working-directory: code
+        run: CPU_PROFILING=False docker compose -f docker-compose.yml build client server post-processor
+
       - name: Run experiments
         working-directory: code
         run: ./experiment.py --output-dir "$GITHUB_WORKSPACE/results" ${{ github.event.inputs.experiments }}
