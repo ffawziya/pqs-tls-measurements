@@ -3,9 +3,9 @@ name: PQ-TLS measurements
 on:
   workflow_dispatch:
     inputs:
-      experiments:
-        description: 'JSON list of experiments, e.g. ["all-kem","all-sig"] or ["test"]'
-        default: '["all-kem","all-sig"]'
+      shards:
+        description: 'JSON list of shards: kem0..kem5, sig0..sig5, or test'
+        default: '["kem0","kem1","kem2","kem3","kem4","kem5","sig0","sig1","sig2","sig3","sig4","sig5"]'
         required: true
 
 jobs:
@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        exp: ${{ fromJSON(github.event.inputs.experiments) }}
+        shard: ${{ fromJSON(github.event.inputs.shards) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -32,21 +32,39 @@ jobs:
             sed -i '/^FROM debian:bullseye/r /tmp/fix.txt' "$f"
           done
 
+      - name: Prepare shard (slice of all-kem or all-sig)
+        working-directory: code
+        run: |
+          python3 - <<'PY'
+          import yaml
+          name = "${{ matrix.shard }}"
+          if name != "test":
+              kind, idx = name[:3], int(name[3:])
+              src = yaml.safe_load(open("loop_vars/all-" + kind + ".yml"))
+              key = "kem_alg" if kind == "kem" else "sig_alg"
+              src[key] = src[key][idx::6]
+              yaml.safe_dump(src, open("loop_vars/" + name + ".yml", "w"))
+              print(name, src)
+          PY
+
       - name: Build images (fail fast)
         working-directory: code
         run: CPU_PROFILING=False docker compose -f docker-compose.yml build client server post-processor
 
       - name: Run experiment
         working-directory: code
-        run: ./experiment.py --output-dir "$GITHUB_WORKSPACE/results" ${{ matrix.exp }}
+        run: ./experiment.py --output-dir "$GITHUB_WORKSPACE/results" ${{ matrix.shard }}
 
       - name: Upload run logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: run-logs-${{ matrix.exp }}
+          name: run-logs-${{ matrix.shard }}
           path: |
             results/**/*.log
+            results/**/*.stdout
+            results/**/*.stderr
+            results/**/*.loop
 
       - name: Evaluate
         working-directory: code
@@ -65,7 +83,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: eval-${{ matrix.exp }}
+          name: eval-${{ matrix.shard }}
           path: |
             eval
             !eval/**/*.pcap*
